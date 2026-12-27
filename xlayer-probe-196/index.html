@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>196 链上探针 · X Layer 主网实时查询</title>
+<meta name="description" content="直连公开节点，实时查 X Layer 的区块、Gas、余额与交易。">
+<meta name="theme-color" content="#121211">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23121211'/><path d='M4 20h7l3-11 5 16 3-8h6' fill='none' stroke='%23E8603F' stroke-width='2.5' stroke-linejoin='bevel'/></svg>">
+<style>
+:root {
+  color-scheme: dark;
+  --bg-canvas: #121211;
+  --bg-surface: #1B1A18;
+  --ink-primary: #F4F2EC;
+  --ink-muted: #A6A297;
+  --accent-signal: #E8603F;
+  --accent-ledger: #62BC8D;
+  --hairline: #393731;
+  --serif: 'Instrument Serif', 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', STSong, Georgia, serif;
+  --sans: 'Inter', system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
+  --ease: 150ms cubic-bezier(.2, 0, 0, 1);
+  --pad: clamp(1rem, 3vw, 2.25rem);
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--bg-canvas); color: var(--ink-primary); font: 15px/1.65 var(--sans); }
+::selection { background: var(--accent-signal); color: #121211; }
+.sheet { max-width: 1240px; margin: 0 auto; border-inline: 1px solid var(--hairline); min-height: 100vh; }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 4px; transition: text-decoration-color var(--ease); }
+a:hover { text-decoration-color: var(--accent-signal); }
+:focus-visible { outline: 2px solid var(--accent-signal); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-muted); }
+.bad { color: var(--accent-signal); }
+.good { color: var(--accent-ledger); }
+
+header { padding: clamp(1.75rem, 4vw, 3rem) var(--pad) clamp(1.25rem, 3vw, 2rem); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem 3rem; }
+h1 { font: 400 clamp(2.25rem, 5vw, 4.25rem)/1.02 var(--serif); }
+header p { max-width: 25em; color: var(--ink-muted); }
+
+.telemetry { display: grid; grid-template-columns: 3fr 2fr; border-block: 1px solid var(--hairline); }
+.cell { padding: 1.25rem var(--pad); min-width: 0; }
+.side { border-left: 1px solid var(--hairline); display: grid; grid-template-rows: auto 1fr; }
+.side .cell + .cell { border-top: 1px solid var(--hairline); }
+.label { font: 500 12px/1.5 var(--mono); color: var(--ink-muted); }
+.height { font: 400 clamp(2.6rem, 8vw, 6.5rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.04em; margin: .35rem 0 .75rem; }
+.figure { font: 400 clamp(1.5rem, 2.6vw, 2.1rem)/1.3 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.figure small { font-size: 13px; color: var(--ink-muted); margin-left: .5em; }
+.stale .height, .stale .figure { color: var(--ink-muted); }
+.trace { display: flex; align-items: flex-end; gap: 2px; height: 38px; margin-top: .6rem; border-bottom: 1px solid var(--hairline); }
+.trace i { flex: 1; min-height: 1px; background: var(--ink-muted); }
+.trace i:last-child { background: var(--ink-primary); }
+.trace i.miss { background: var(--accent-signal); }
+.node { padding: .7rem var(--pad); border-bottom: 1px solid var(--hairline); font: 12px/1.7 var(--mono); display: flex; flex-wrap: wrap; gap: .1rem 1.75rem; color: var(--ink-muted); overflow-wrap: anywhere; }
+.node b { font-weight: 500; color: var(--ink-primary); }
+
+section { display: grid; grid-template-columns: 5fr 7fr; border-bottom: 1px solid var(--hairline); }
+.ask { padding: clamp(1.5rem, 3vw, 2.25rem) var(--pad); border-right: 1px solid var(--hairline); min-width: 0; }
+.answer { padding: clamp(1.5rem, 3vw, 2.25rem) var(--pad); min-width: 0; }
+h2 { font: 400 clamp(1.6rem, 2.6vw, 2.1rem)/1.2 var(--serif); margin-bottom: 1.1rem; }
+form label { display: block; font-size: 13px; color: var(--ink-muted); margin-bottom: .4rem; }
+input { width: 100%; height: 46px; padding: 0 .75rem; border: 1px solid #6E6A60; border-radius: 2px; background: var(--bg-surface); color: var(--ink-primary); font: 13px var(--mono); caret-color: var(--accent-signal); transition: border-color var(--ease); }
+input::placeholder { color: #928E83; }
+input:hover { border-color: var(--ink-muted); }
+input[aria-invalid=true] { border-color: var(--accent-signal); }
+.hint { min-height: 1.6em; margin: .4rem 0 .6rem; font-size: 13px; color: var(--accent-signal); }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+button { min-height: 44px; padding: 0 1.15rem; border: 1px solid #6E6A60; border-radius: 2px; background: transparent; color: var(--ink-primary); font: 500 14px var(--sans); cursor: pointer; transition: background var(--ease), border-color var(--ease), color var(--ease); }
+button:hover { border-color: var(--ink-primary); }
+button:active { background: var(--bg-surface); }
+button[type=submit] { background: var(--accent-signal); border-color: var(--accent-signal); color: #121211; }
+button[type=submit]:hover { background: var(--ink-primary); border-color: var(--ink-primary); }
+button:disabled { opacity: .55; cursor: progress; }
+.vault { margin-top: 1.4rem; padding-top: 1rem; border-top: 1px solid var(--hairline); font-size: 13px; }
+.vault a, .hash { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+
+.caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1.5rem; padding-bottom: .9rem; font-size: 13px; color: var(--ink-muted); }
+.asset { display: grid; grid-template-columns: minmax(8.5rem, 1fr) 2fr; gap: .25rem 1.5rem; align-items: baseline; padding: 1rem 0; border-top: 1px solid var(--hairline); }
+.asset h3 { font: 500 16px/1.4 var(--sans); }
+.asset h3 + * { font-size: 12px; color: var(--ink-muted); font-family: var(--mono); }
+.amount { text-align: right; font: 400 clamp(1.25rem, 2.2vw, 1.75rem)/1.3 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.amount .frac { font-size: .68em; color: var(--ink-muted); }
+.amount.note { font: 13px/1.6 var(--sans); color: var(--ink-muted); }
+.amount.fail { font: 13px/1.6 var(--sans); color: var(--accent-signal); }
+.verdict { font: 400 clamp(1.6rem, 2.6vw, 2.1rem)/1.2 var(--serif); }
+.explain { margin: .5rem 0 1rem; color: var(--ink-muted); max-width: 40em; overflow-wrap: anywhere; }
+dl { margin-top: 1rem; }
+dl div { display: grid; grid-template-columns: 7.5rem 1fr; gap: 1rem; padding: .65rem 0; border-top: 1px solid var(--hairline); }
+dt { font-size: 13px; color: var(--ink-muted); line-height: 1.75; }
+dd { font: 14px/1.65 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+footer { padding: 1.25rem var(--pad) 2rem; font-size: 13px; color: var(--ink-muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 2rem; }
+
+@media (max-width: 800px) {
+  .sheet { border: 0; }
+  .telemetry, section { grid-template-columns: 1fr; }
+  .side { border-left: 0; border-top: 1px solid var(--hairline); }
+  .ask { border-right: 0; border-bottom: 1px solid var(--hairline); }
+  input { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .asset { grid-template-columns: 1fr; }
+  .amount, .amount.note, .amount.fail { text-align: left; }
+  dl div { grid-template-columns: 1fr; gap: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <h1>196 链上探针</h1>
+    <p>直连 X Layer 主网公开节点，只读查询，无需连接钱包。</p>
+  </header>
+
+  <main>
+    <div class="telemetry" id="telemetry">
+      <div class="cell">
+        <p class="label">最新区块高度</p>
+        <p class="height" id="height">—</p>
+        <p class="muted" id="heightNote">正在连接节点</p>
+      </div>
+      <div class="side">
+        <div class="cell">
+          <p class="label">Gas 价格</p>
+          <p class="figure"><span id="gas">—</span><small>Gwei</small></p>
+        </div>
+        <div class="cell">
+          <p class="label">节点延迟</p>
+          <p class="figure"><span id="ping">—</span><small>毫秒</small></p>
+          <div class="trace" id="trace" aria-hidden="true"></div>
+          <p class="label" id="traceNote" style="margin-top:.4rem">等待首次响应</p>
+        </div>
+      </div>
+    </div>
+    <div class="node">
+      <span>当前节点 <b id="nodeHost">连接中</b></span>
+      <span>Chain ID <b id="chain">校验中</b></span>
+      <span id="nodeNote" role="status"></span>
+    </div>
+
+    <section aria-labelledby="addrTitle">
+      <div class="ask">
+        <h2 id="addrTitle">地址余额</h2>
+        <form id="addrForm" novalidate>
+          <label for="addr">钱包或合约地址</label>
+          <input id="addr" placeholder="0x 开头，共 42 个字符" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="addrHint">
+          <p class="hint" id="addrHint" role="alert"></p>
+          <div class="actions">
+            <button type="submit">查询余额</button>
+            <button type="button" id="vaultBtn">速查特工绯金库</button>
+          </div>
+        </form>
+        <div class="vault">
+          <p class="muted">特工绯金库</p>
+          <a id="vaultLink" target="_blank" rel="noopener noreferrer"></a>
+        </div>
+      </div>
+      <div class="answer" aria-live="polite">
+        <div class="caption" id="addrCaption"><span>输入地址后，这里显示三种资产的链上余额。</span></div>
+        <div id="assets"></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="txTitle">
+      <div class="ask">
+        <h2 id="txTitle">交易解析</h2>
+        <form id="txForm" novalidate>
+          <label for="tx">交易哈希</label>
+          <input id="tx" placeholder="0x 开头，共 66 个字符" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="txHint">
+          <p class="hint" id="txHint" role="alert"></p>
+          <div class="actions">
+            <button type="submit">解析交易</button>
+            <button type="button" id="latestBtn">取最新一笔</button>
+          </div>
+        </form>
+      </div>
+      <div class="answer" id="txOut" aria-live="polite">
+        <p class="explain">输入哈希查看状态、收发双方、转账额与手续费。手边没有哈希时，可以从最新区块取一笔真实交易。</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>数据全部来自节点实时返回，本页不保存任何查询。</span>
+    <a href="https://www.oklink.com/xlayer" target="_blank" rel="noopener noreferrer">打开 OKLink 浏览器</a>
+  </footer>
+</div>
+
+<script>
+'use strict';
+const NODES = [
+  { url: 'https://rpc.xlayer.tech', host: 'rpc.xlayer.tech' },
+  { url: 'https://xlayerrpc.okx.com', host: 'xlayerrpc.okx.com' }
+];
+const EXPLORER = 'https://www.oklink.com/xlayer';
+const VAULT = '0xf8E834AfDC95E37E5CeecF0eec5AF7e13fDC7828';
+const ASSETS = [
+  { symbol: 'OKB', decimals: 18 },
+  { symbol: 'USDG', decimals: 6, contract: '0x4ae46a509f6b1d9056937ba4500cb143933d2dc8' },
+  { symbol: 'USDT', alias: 'USD₮0', decimals: 6, contract: '0x779Ded0c9e1022225f8E0630b35a9b54bE713736' }
+];
+const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const POLL_MS = 3000, TIMEOUT_MS = 8000, SAMPLES = 48;
+
+const $ = id => document.getElementById(id);
+const clock = (d = new Date()) => d.toLocaleTimeString('zh-CN', { hour12: false });
+const short = a => `${a.slice(0, 8)}…${a.slice(-6)}`;
+
+function el(tag, props, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(k => k != null));
+  return node;
+}
+const link = (path, text) =>
+  el('a', { href: EXPLORER + path, target: '_blank', rel: 'noopener noreferrer' }, text);
+
+/* ---------- 节点通信 ---------- */
+let active = 0, requestId = 0;
+
+async function post(node, method, params = []) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const start = performance.now();
+  try {
+    const res = await fetch(node.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++requestId, method, params }),
+      signal: ctl.signal
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    if (body.error) throw new Error(body.error.message || `RPC 错误 ${body.error.code}`);
+    if (body.result === undefined) throw new Error('节点返回格式异常');
+    return { result: body.result, ms: performance.now() - start, node };
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('请求超时');
+    if (e instanceof TypeError) throw new Error('无法连接');
+    if (e instanceof SyntaxError) throw new Error('节点返回格式异常');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function verify(node) {
+  node.check ??= post(node, 'eth_chainId').then(({ result }) => {
+    if (BigInt(result) !== 196n) throw new Error(`Chain ID 为 ${BigInt(result)}，不是 196`);
+  }).catch(e => { node.check = null; throw e; });
+  return node.check;
+}
+
+async function rpc(method, params) {
+  const first = active, errors = [];
+  for (const i of [first, 1 - first]) {
+    try {
+      await verify(NODES[i]);
+      const out = await post(NODES[i], method, params);
+      if (i !== first) active = i;
+      return out;
+    } catch (e) {
+      errors.push(`${NODES[i].host} ${e.message}`);
+    }
+  }
+  throw new Error(errors.join('；'));
+}
+const read = async (method, params) => (await rpc(method, params)).result;
+
+/* ---------- 精度处理 ---------- */
+function split(value, decimals) {
+  const s = value.toString().padStart(decimals + 1, '0');
+  return [
+    s.slice(0, -decimals).replace(/\B(?=(\d{3})+$)/g, ','),
+    s.slice(-decimals).replace(/0+$/, '')
+  ];
+}
+const units = (value, decimals) => split(value, decimals).filter(Boolean).join('.');
+const whole = value => BigInt(value).toString().replace(/\B(?=(\d{3})+$)/g, ',');
+
+/* ---------- 顶部遥测 ---------- */
+const samples = [];
+let lastGood = null, pollTimer = 0, polling = false, lastPrimaryProbe = 0;
+
+function drawTrace() {
+  const good = samples.filter(s => s != null);
+  const max = Math.max(...good, 1);
+  $('trace').replaceChildren(...samples.map(s => {
+    const bar = el('i', { className: s == null ? 'miss' : '' });
+    bar.style.height = s == null ? '100%' : `${Math.max(4, s / max * 100)}%`;
+    return bar;
+  }));
+  $('traceNote').textContent = good.length
+    ? `最近 ${samples.length} 次请求，最高 ${Math.round(max)} 毫秒`
+    : '请求均未成功';
+}
+
+function setNote(text) {
+  if ($('nodeNote').textContent !== text) $('nodeNote').textContent = text;
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  clearTimeout(pollTimer);
+  if (active !== 0 && Date.now() - lastPrimaryProbe > 60000) {
+    lastPrimaryProbe = Date.now();
+    NODES[0].check = null;
+    verify(NODES[0]).then(() => { active = 0; }, () => {});
+  }
+  try {
+    const block = await rpc('eth_blockNumber');
+    const height = whole(block.result);
+    samples.push(block.ms);
+    lastGood = clock();
+    $('telemetry').classList.remove('stale');
+    $('height').textContent = height;
+    $('heightNote').textContent = `更新于 ${lastGood}，每 3 秒刷新`;
+    $('ping').textContent = Math.round(block.ms);
+    $('nodeHost').textContent = block.node.host;
+    $('chain').textContent = '196 已校验';
+    $('chain').className = 'good';
+    setNote(block.node === NODES[0] ? '' : '主节点不可用，已切换到备用节点');
+    try {
+      $('gas').textContent = units(BigInt(await read('eth_gasPrice')), 9);
+    } catch {
+      $('gas').textContent = '读取失败';
+    }
+  } catch (e) {
+    samples.push(null);
+    $('telemetry').classList.add('stale');
+    $('heightNote').textContent = lastGood
+      ? `连接中断，显示的是 ${lastGood} 的数据`
+      : '暂时读不到区块，正在自动重试';
+    $('nodeHost').textContent = '未连接';
+    $('chain').textContent = '未校验';
+    $('chain').className = 'bad';
+    setNote(e.message);
+  }
+  if (samples.length > SAMPLES) samples.shift();
+  drawTrace();
+  polling = false;
+  if (!document.hidden) pollTimer = setTimeout(poll, POLL_MS);
+}
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(pollTimer);
+  if (!document.hidden) poll();
+});
+
+/* ---------- 输入校验 ---------- */
+function validate(input, hint, length, noun) {
+  const value = input.value.trim();
+  let message = '';
+  if (!value) message = `请先输入${noun}`;
+  else if (!/^0x/i.test(value)) message = `${noun}需要以 0x 开头`;
+  else if (!/^0x[0-9a-f]*$/i.test(value)) message = '包含非十六进制字符，只能使用 0-9 和 a-f';
+  else if (value.length !== length) {
+    if (value.length === 66) message = '这是交易哈希，请在下方「交易解析」中查询';
+    else if (value.length === 42) message = '这是地址，请在上方「地址余额」中查询';
+    else message = `长度应为 ${length} 个字符，当前 ${value.length} 个`;
+  }
+  hint.textContent = message;
+  input.setAttribute('aria-invalid', String(Boolean(message)));
+  if (message) { input.focus(); return null; }
+  return '0x' + value.slice(2);
+}
+for (const id of ['addr', 'tx']) {
+  $(id).addEventListener('input', () => {
+    $(id + 'Hint').textContent = '';
+    $(id).removeAttribute('aria-invalid');
+  });
+}
+
+/* ---------- 地址余额 ---------- */
+for (const asset of ASSETS) {
+  asset.out = el('div', { className: 'amount note' }, '待查询');
+  $('assets').append(el('div', { className: 'asset' },
+    el('div', {},
+      el('h3', {}, asset.alias ? `${asset.symbol} / ${asset.alias}` : asset.symbol),
+      asset.contract ? link(`/address/${asset.contract}`, short(asset.contract)) : el('span', {}, '原生代币')),
+    asset.out));
+}
+
+async function balanceOf(asset, address) {
+  if (!asset.contract) return BigInt(await read('eth_getBalance', [address, 'latest']));
+  const data = '0x70a08231' + address.slice(2).toLowerCase().padStart(64, '0');
+  const raw = await read('eth_call', [{ to: asset.contract, data }, 'latest']);
+  if (!/^0x[0-9a-f]{64}$/i.test(raw)) throw new Error('合约没有返回有效余额');
+  return BigInt(raw);
+}
+
+let addrRun = 0;
+async function queryAddress(address) {
+  const run = ++addrRun, button = $('addrForm').querySelector('[type=submit]');
+  button.disabled = true;
+  const stamp = el('span', {}, '查询中');
+  $('addrCaption').replaceChildren(
+    el('span', { className: 'hash' }, link(`/address/${address}`, address)), stamp);
+  let failed = 0;
+  await Promise.all(ASSETS.map(async asset => {
+    asset.out.className = 'amount note';
+    asset.out.textContent = '查询中';
+    try {
+      const [int, frac] = split(await balanceOf(asset, address), asset.decimals);
+      if (run !== addrRun) return;
+      asset.out.className = 'amount';
+      asset.out.replaceChildren(int, frac ? el('span', { className: 'frac' }, '.' + frac) : '');
+    } catch (e) {
+      if (run !== addrRun) return;
+      failed++;
+      asset.out.className = 'amount fail';
+      asset.out.textContent = `查询失败：${e.message}`;
+    }
+  }));
+  if (run !== addrRun) return;
+  stamp.textContent = failed ? `${failed} 项失败，可重新查询` : `查询于 ${clock()}`;
+  button.disabled = false;
+}
+
+$('addrForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const address = validate($('addr'), $('addrHint'), 42, '地址');
+  if (address) queryAddress(address);
+});
+$('vaultLink').href = `${EXPLORER}/address/${VAULT}`;
+$('vaultLink').textContent = VAULT;
+$('vaultBtn').addEventListener('click', () => {
+  $('addr').value = VAULT;
+  $('addrForm').requestSubmit();
+});
+
+/* ---------- 交易解析 ---------- */
+function showTx(title, tone, text, rows = [], hash) {
+  $('txOut').replaceChildren(
+    el('p', { className: `verdict ${tone}` }, title),
+    text ? el('p', { className: 'explain' }, text) : '',
+    hash ? el('p', { className: 'hash' }, link(`/tx/${hash}`, '在 OKLink 查看这笔交易')) : '',
+    rows.length ? el('dl', {}, ...rows.map(([k, ...v]) =>
+      el('div', {}, el('dt', {}, k), el('dd', {}, ...v)))) : '');
+}
+
+async function findTx(hash) {
+  const { result, node } = await rpc('eth_getTransactionByHash', [hash]);
+  if (result) return result;
+  const other = NODES.find(n => n !== node);
+  try {
+    await verify(other);
+    return (await post(other, 'eth_getTransactionByHash', [hash])).result;
+  } catch { return null; }
+}
+
+function tokenRows(logs = []) {
+  const rows = [];
+  for (const log of logs) {
+    const asset = ASSETS.find(a => a.contract?.toLowerCase() === log.address.toLowerCase());
+    if (!asset || log.topics[0] !== TRANSFER || log.topics.length !== 3 || log.data === '0x') continue;
+    const [from, to] = log.topics.slice(1).map(t => '0x' + t.slice(-40));
+    rows.push([`${asset.symbol} 转账`, `${units(BigInt(log.data), asset.decimals)} ${asset.symbol}`,
+      el('br'), link(`/address/${from}`, short(from)), ' 至 ', link(`/address/${to}`, short(to))]);
+  }
+  return rows;
+}
+
+let txRun = 0;
+async function queryTx(hash) {
+  const run = ++txRun, button = $('txForm').querySelector('[type=submit]');
+  button.disabled = true;
+  showTx('查询中', 'muted', '正在向节点读取交易与回执。');
+  try {
+    const [tx, receipt] = await Promise.all([findTx(hash), read('eth_getTransactionReceipt', [hash])]);
+    if (run !== txRun) return;
+    if (!tx) {
+      showTx('未找到', 'bad', '节点没有这笔交易的记录。请核对哈希，并确认它属于 X Layer 主网；刚发出的交易可稍后再查。', [], hash);
+      return;
+    }
+    const created = receipt?.contractAddress;
+    const rows = [
+      ['From', link(`/address/${tx.from}`, tx.from)],
+      tx.to ? ['To', link(`/address/${tx.to}`, tx.to)]
+        : ['To', '创建合约', ...(created ? [el('br'), link(`/address/${created}`, created)] : [])],
+      ['OKB 转账额', `${units(BigInt(tx.value), 18)} OKB`]
+    ];
+    if (!receipt) {
+      const mined = tx.blockNumber != null;
+      if (mined) rows.unshift(['区块号', whole(tx.blockNumber)]);
+      rows.push(['Gas 上限', whole(tx.gas)]);
+      showTx(mined ? '已打包，等待回执' : '待打包', '',
+        mined ? '节点尚未同步执行结果，请稍后重新解析。' : '交易已被节点接收，还没有进入区块，请稍后重新解析。', rows, hash);
+      return;
+    }
+    const [block, head] = await Promise.allSettled([
+      read('eth_getBlockByNumber', [receipt.blockNumber, false]), read('eth_blockNumber')
+    ]);
+    if (run !== txRun) return;
+    const details = [];
+    if (head.status === 'fulfilled') {
+      const depth = BigInt(head.value) - BigInt(receipt.blockNumber) + 1n;
+      if (depth > 0n) details.push(`${whole(depth)} 次确认`);
+    }
+    if (block.value?.timestamp) {
+      details.push(new Date(Number(block.value.timestamp) * 1000).toLocaleString('zh-CN', { hour12: false }));
+    }
+    rows.unshift(['区块号', link(`/block/${BigInt(receipt.blockNumber)}`, whole(receipt.blockNumber)),
+      details.length ? el('span', { className: 'muted' }, el('br'), details.join('，')) : '']);
+    rows.push(...tokenRows(receipt.logs));
+
+    const used = BigInt(receipt.gasUsed), limit = BigInt(tx.gas);
+    const share = limit > 0n ? `，占上限 ${whole(limit)} 的 ${(Number(used * 1000n / limit) / 10).toFixed(1)}%` : '';
+    rows.push(['Gas 消耗', whole(used), el('span', { className: 'muted' }, share)]);
+    const price = receipt.effectiveGasPrice ?? tx.gasPrice;
+    if (price != null) {
+      const l1 = BigInt(receipt.l1Fee ?? 0), fee = used * BigInt(price) + l1;
+      rows.push(['Gas 单价', `${units(BigInt(price), 9)} Gwei`]);
+      rows.push(['手续费', `${units(fee, 18)} OKB`,
+        l1 > 0n ? el('span', { className: 'muted' }, el('br'), `含 L1 数据费 ${units(l1, 18)} OKB`) : '']);
+    }
+    if (receipt.status === '0x1') showTx('执行成功', 'good', '', rows, hash);
+    else if (receipt.status === '0x0') showTx('执行失败', 'bad', '交易已进入区块但被回滚，转账没有生效，Gas 仍会扣除。', rows, hash);
+    else showTx('状态未知', '', '节点回执中没有执行状态。', rows, hash);
+  } catch (e) {
+    if (run === txRun) showTx('查询失败', 'bad', `${e.message}。请稍后重试。`, [], hash);
+  } finally {
+    if (run === txRun) button.disabled = false;
+  }
+}
+
+$('txForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const hash = validate($('tx'), $('txHint'), 66, '交易哈希');
+  if (hash) queryTx(hash);
+});
+$('latestBtn').addEventListener('click', async () => {
+  const button = $('latestBtn');
+  button.disabled = true;
+  $('txHint').textContent = '';
+  try {
+    const block = await read('eth_getBlockByNumber', ['latest', false]);
+    const hash = block?.transactions?.at(-1);
+    if (!hash) throw new Error('最新区块里没有交易，请再试一次');
+    $('tx').value = hash;
+    $('txForm').requestSubmit();
+  } catch (e) {
+    $('txHint').textContent = e.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+poll();
+</script>
+</body>
+</html>
